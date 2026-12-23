@@ -11,7 +11,7 @@
 
 #include <aw/algorithm/in.h>
 #include <aw/types/support/enum.h>
-#include <aw/utility/string/trim.h>
+#include <aw/string/trim.h>
 
 #include <charconv>
 

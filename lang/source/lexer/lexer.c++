@@ -9,7 +9,7 @@
 #include <aw/script/lexer/lexer.h>
 
 #include <aw/algorithm/in.h>
-#include <aw/utility/string/parser_helpers.h>
+#include <aw/string/parser_helpers.h>
 
 #include "char_type.h"
 

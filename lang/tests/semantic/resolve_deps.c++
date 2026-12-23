@@ -4,7 +4,7 @@
 #include <aw/script/utility/wrap.h>
 
 #include <aw/test/test.h>
-#include <aw/utility/string/split.h>
+#include <aw/string/split.h>
 
 TestFile("resolve-deps-test")
 

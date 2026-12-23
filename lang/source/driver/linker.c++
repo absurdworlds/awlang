@@ -2,7 +2,7 @@
 
 #include <aw/config.h>
 
-#include <aw/io/process.h>
+#include <aw/process.h>
 
 namespace aw::script {
 
@@ -53,7 +53,7 @@ bool run_linker(const linker_parameters& params)
 
 	linker_args.insert(begin(linker_args), begin(params.objects), end(params.objects));
 
-	return io::run(linker, linker_args) == io::wait_status::finished;
+	return process::run(linker, linker_args) == process::wait_status::finished;
 }
 
 std::string default_linker()

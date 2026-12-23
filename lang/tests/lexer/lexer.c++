@@ -190,7 +190,7 @@ Test(all_defined_operators_should_be_lexed) {
 #include <aw/script/lexer/tokens.h>
 	};
 
-	auto string = aw::join(begin(punct_spellings), end(punct_spellings), " "s);
+	auto string = aw::join<std::string>(begin(punct_spellings), end(punct_spellings), " "s);
 
 	int index = 0;
 	source_buffer buf(string);

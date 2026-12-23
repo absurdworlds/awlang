@@ -6,7 +6,7 @@
 
 #include <aw/algorithm/in.h>
 
-#include <aw/utility/ranges/paired.h>
+#include <aw/ranges/paired.h>
 
 namespace aw::script {
 using namespace middle;

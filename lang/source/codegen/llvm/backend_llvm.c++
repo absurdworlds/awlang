@@ -6,8 +6,8 @@
 #include "aw/script/ast/linkage.h"
 #include <aw/script/diag/error_t.h>
 
-#include <aw/utility/ranges/paired.h>
-#include <aw/utility/ranges/ipairs.h>
+#include <aw/ranges/paired.h>
+#include <aw/ranges/ipairs.h>
 #include <aw/algorithm/in.h>
 
 #include <llvm/IR/Constant.h>

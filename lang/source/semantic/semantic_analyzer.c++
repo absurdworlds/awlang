@@ -12,8 +12,8 @@
 
 #include <aw/script/diag/error_t.h>
 
-#include <aw/utility/ranges/paired.h>
-#include <aw/utility/ranges/ipairs.h>
+#include <aw/ranges/paired.h>
+#include <aw/ranges/ipairs.h>
 
 namespace aw::script {
 semantic_analyzer::semantic_analyzer(diagnostics_engine& diag)
