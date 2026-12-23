@@ -89,7 +89,9 @@ target_link_libraries(awscript-lang
 
 set (AWSCRIPT_USE_LLVM ON)
 if (AWSCRIPT_USE_LLVM)
-	find_package(LLVM REQUIRED CONFIG)
+	# LLVM only accepts an exact match of major.minor here,
+	# and its releases always start at minor version 1
+	find_package(LLVM 23.1 REQUIRED CONFIG)
 
 	option (AWSCRIPT_USE_SYSTEM_LLVM "Use LLVM installed in the system" OFF)
 	if (AWSCRIPT_USE_SYSTEM_LLVM)

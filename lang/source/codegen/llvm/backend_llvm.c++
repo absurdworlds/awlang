@@ -76,9 +76,9 @@ bool backend_llvm::set_target(string_view request_triple)
 {
 	using namespace std::string_view_literals;
 
-	const std::string target_triple = request_triple.empty() ?
+	const Triple target_triple{request_triple.empty() ?
 		sys::getDefaultTargetTriple() :
-		std::string(request_triple);
+		std::string(request_triple)};
 
 	std::string error;
 	auto target = TargetRegistry::lookupTarget(target_triple, error);
@@ -180,11 +180,8 @@ auto get_llvm_type(llvm::LLVMContext& context, ir::type* type) -> llvm::Type*
 	}
 
 	auto name = type->name;
-	if (auto ptr = get_if<ir::pointer_type>(&type->kind))
-	{
-		auto base_type = get_llvm_type(context, ptr->base_type);
-		return PointerType::get(base_type, 0);
-	}
+	if (get_if<ir::pointer_type>(&type->kind))
+		return PointerType::getUnqual(context);
 
 	if (auto arr = get_if<ir::array_type>(&type->kind))
 	{

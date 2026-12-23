@@ -1,5 +1,7 @@
 #include "backend_llvm.h"
 
+#include <llvm/IR/Module.h>
+
 #include <aw/types/array_view.h>
 
 namespace aw::script {
