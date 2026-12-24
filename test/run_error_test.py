@@ -25,7 +25,7 @@ def main() -> int:
 	with open(source, encoding="utf-8") as f:
 		for number, line in enumerate(f, 1):
 			if m := ERROR_RE.search(line):
-				expected.append(f"error:{number}:{m.group(1)}: {m.group(2).rstrip()}")
+				expected.append(f"{source}:{number}:{m.group(1)}: error: {m.group(2).rstrip()}")
 
 	if not expected:
 		print(f"{source}: no '// error:' comments found", file=sys.stderr)

@@ -44,16 +44,14 @@ void diagnostics_engine::report(diagnostic diag)
 	array_view<std::string> args(diag.args);
 	auto msg = aw::string::compose_v(diag_message_template(diag.id), args);
 
-	auto line   = diag.loc.pos;
-	auto column = 0;
-	if (auto buffer = srcman->get_buffer(diag.loc.file_id))
-	{
-		auto pos = count_lines(*buffer, line);
-		line = pos.line;
-		column = pos.column;
+	if (auto buffer = srcman->get_buffer(diag.loc.file_id)) {
+		auto pos = count_lines(*buffer, diag.loc.pos);
+		if (!buffer->file_path().empty())
+			std::cerr << buffer->file_path().string() << ":";
+		std::cerr << pos.line << ":" << pos.column << ": ";
 	}
 
-	std::cerr << "error:" << line << ":" << column << ": " << msg << "\n";
+	std::cerr << "error: " << msg << "\n";
 }
 
 } // namespace aw::script

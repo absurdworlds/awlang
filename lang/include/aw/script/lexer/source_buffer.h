@@ -41,6 +41,12 @@ public:
 		return id;
 	}
 
+	//! Path to the file, empty if the buffer was not loaded from a file
+	const fs::path& file_path() const
+	{
+		return path;
+	}
+
 	char const* begin() const
 	{
 		return buffer.begin();
