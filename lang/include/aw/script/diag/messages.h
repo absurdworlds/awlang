@@ -42,6 +42,7 @@ DIAG(error, unknown_type, "Unknown type: ‘%0’.")
 DIAG(error, module_redeclaration, "Module can be declared only once.")
 DIAG(error, module_bad_loc, "Module declaration must precede all other declarations.")
 DIAG(error, codegen_failed, "Could not generate code for ‘%0’.")
+DIAG(error, invalid_codegen, "Generated invalid code for ‘%0’. This is a bug in the compiler.")
 DIAG(error, not_allowed_here, "‘%0’ declaration is not allowed here.")
 
 #undef DIAG

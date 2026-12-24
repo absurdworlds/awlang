@@ -120,6 +120,9 @@ bool backend_llvm::create_module(const middle::module& mod)
 
 	gen_global_ctors();
 
+	if (!diag.has_error() && llvm::verifyModule(*cur_module, &errs()))
+		error(diag, diagnostic_id::invalid_codegen, location(), mod.name);
+
 	return !diag.has_error();
 }
 
@@ -268,6 +271,10 @@ auto create_function(
 	}
 
 	Type* return_type = get_llvm_type(context, decl.return_type);
+	// C runtime expects main() to return an int
+	// TODO: is_program_entry_point
+	if (decl.name == "main" && return_type->isVoidTy())
+		return_type = Type::getInt32Ty(context);
 
 	auto signature = FunctionType::get(return_type, args_types, decl.is_variadic);
 	auto func = Function::Create(signature, Function::ExternalLinkage, decl.name, module);
@@ -278,6 +285,16 @@ auto create_function(
 	}
 
 	return func;
+}
+
+//! Return from a function that doesn't return a value
+static auto create_empty_return(llvm::IRBuilder<>& builder) -> llvm::Value*
+{
+	auto* type = builder.getCurrentFunctionReturnType();
+	// main() always returns a value
+	return type->isVoidTy() ?
+		builder.CreateRetVoid():
+		builder.CreateRet(Constant::getNullValue(type));
 }
 
 auto backend_llvm::gen(const middle::function& decl) -> llvm::Value*
@@ -317,21 +334,17 @@ auto backend_llvm::gen(const middle::function& decl) -> llvm::Value*
 	}
 
 	if (Value* res = gen(decl.body)) {
-		if (!llvm::isa<ReturnInst>(res)) {
-			if (func->getReturnType()->isVoidTy()) {
-				// TODO: is_program_entry_point
-				// TODO: investigate adding implicit return at the "middle" level
-				if (decl.name == "main") {
-					builder.CreateRet(ConstantInt::get(context, APInt(8, 0)));
-				} else {
-					builder.CreateRetVoid();
-				}
+		if (!builder.GetInsertBlock()->hasTerminator()) {
+			// TODO: investigate adding implicit return at the "middle" level
+			if (get_llvm_type(context, decl.return_type)->isVoidTy()) {
+				create_empty_return(builder);
 			} else {
 				builder.CreateRet(res);
 			}
 		}
 
-		llvm::verifyFunction(*func);
+		if (llvm::verifyFunction(*func, &errs()))
+			return error(diag, diagnostic_id::invalid_codegen, location(), decl.name);
 
 		return func;
 	}
@@ -417,7 +430,7 @@ auto backend_llvm::gen(const middle::if_else_statement& stmt) -> llvm::Value*
 	auto then_v = gen(stmt.if_body);
 	if (!then_v)
 		return nullptr;
-	if (!IsATerminatorInst(then_v))
+	if (!builder.GetInsertBlock()->hasTerminator())
 		builder.CreateBr(merge_bb);
 
 	if (stmt.else_body) {
@@ -426,8 +439,14 @@ auto backend_llvm::gen(const middle::if_else_statement& stmt) -> llvm::Value*
 		auto else_v = gen(stmt.else_body);
 		if (!else_v)
 			return nullptr;
-		if (!IsATerminatorInst(then_v))
+		if (!builder.GetInsertBlock()->hasTerminator())
 			builder.CreateBr(merge_bb);
+	}
+
+	// Both branches return, there's nothing to merge
+	if (merge_bb->use_empty()) {
+		delete merge_bb;
+		return UndefValue::get(Type::getVoidTy(context));
 	}
 
 	function->insert(function->end(), merge_bb);
@@ -460,7 +479,8 @@ auto backend_llvm::gen(const middle::while_statement& stmt) -> llvm::Value*
 	if (!loop_v)
 		return nullptr;
 
-	builder.CreateBr(loop_bb);
+	if (!builder.GetInsertBlock()->hasTerminator())
+		builder.CreateBr(loop_bb);
 
 	builder.SetInsertPoint(after_bb);
 
@@ -474,6 +494,9 @@ auto backend_llvm::gen(const middle::statement_block& list) -> llvm::Value*
 		ret = gen(stmt);
 		if (!ret)
 			return nullptr;
+		// Everything after a return is unreachable
+		if (builder.GetInsertBlock()->hasTerminator())
+			break;
 	}
 	return ret;
 }
@@ -484,7 +507,7 @@ auto backend_llvm::gen(const middle::return_statement& stmt) -> llvm::Value*
 		auto* value = gen(*stmt.value);
 		return value ? builder.CreateRet(value) : nullptr;
 	}
-	return builder.CreateRetVoid();
+	return create_empty_return(builder);
 }
 
 auto backend_llvm::gen(const middle::empty_statement& stmt) -> llvm::Value*
