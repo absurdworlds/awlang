@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
 Compiles and runs an .aw test file, then checks that the values named in
-its `// expect: <value>` comments appear in the program's stdout, in order.
+its `// expect: <value>` comments match the lines of its stdout, in order.
 
 Usage: run_expect_test.py <awscriptc> <source.aw> <output-binary>
 """
+import difflib
 import re
 import subprocess
 import sys
+from pathlib import Path
 
 EXPECT_RE = re.compile(r"//\s*expect:\s*(.*)")
 
@@ -28,6 +30,9 @@ def main() -> int:
 		print(f"{source}: no '// expect:' comments found", file=sys.stderr)
 		return 1
 
+	# Never run a stale binary left over from a previous run
+	Path(output).unlink(missing_ok=True)
+
 	compiled = subprocess.run(
 		[awscriptc, source, "-o", output],
 		capture_output=True, text=True,
@@ -38,16 +43,17 @@ def main() -> int:
 		return 1
 
 	ran = subprocess.run([output], capture_output=True, text=True)
-	actual = ran.stdout
+	actual = [line.rstrip() for line in ran.stdout.splitlines()]
 
-	pos = 0
-	for value in expected:
-		found = actual.find(value, pos)
-		if found == -1:
-			print(f"{source}: expected {value!r} not found (in order) in program output", file=sys.stderr)
-			print(f"--- actual output ---\n{actual}", file=sys.stderr)
-			return 1
-		pos = found + len(value)
+	if ran.returncode != 0:
+		print(f"{source}: program exited with code {ran.returncode}", file=sys.stderr)
+		print(f"--- actual output ---\n{ran.stdout}", file=sys.stderr)
+		return 1
+
+	if actual != expected:
+		print(f"{source}: output doesn't match '// expect:' comments", file=sys.stderr)
+		print("\n".join(difflib.unified_diff(expected, actual, "expected", "actual", lineterm="")), file=sys.stderr)
+		return 1
 
 	return 0
 
