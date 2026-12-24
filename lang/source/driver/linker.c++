@@ -53,7 +53,10 @@ bool run_linker(const linker_parameters& params)
 
 	linker_args.insert(begin(linker_args), begin(params.objects), end(params.objects));
 
-	return process::run(linker, linker_args) == process::wait_status::finished;
+	const auto result = process::run(linker, linker_args);
+	return result.status == process::wait_status::finished
+	    && result.signal == process::no_signal
+	    && result.code == 0;
 }
 
 std::string default_linker()

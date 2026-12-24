@@ -278,7 +278,7 @@ int run_compiler(const options& options)
 
 	if (options.mode == mode::link)
 	{
-		run_linker({
+		const bool linked = run_linker({
 			.linker = default_linker(),
 			.output_file = output_file,
 			.objects = objects,
@@ -287,6 +287,12 @@ int run_compiler(const options& options)
 		for (const auto& object : objects)
 		{
 			std::filesystem::remove(object);
+		}
+
+		if (!linked) {
+			// TODO: use diagnostics_engine?
+			std::cerr << "Linking failed.\n";
+			return EXIT_FAILURE;
 		}
 
 		// TODO: remove
