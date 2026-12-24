@@ -30,6 +30,7 @@ set(EXPECT_TESTS
 	codegen/negation.aw
 	codegen/comparison.aw
 	codegen/return.aw
+	codegen/conversion.aw
 )
 
 set(NEGATIVE_TESTS
@@ -44,6 +45,9 @@ set(NEGATIVE_TESTS
 set(ERROR_TESTS
 	errors/reference_location.aw
 	errors/type_location.aw
+	errors/type_mismatch.aw
+	errors/missing_return.aw
+	errors/implicit_return.aw
 	errors/module_location.aw
 )
 

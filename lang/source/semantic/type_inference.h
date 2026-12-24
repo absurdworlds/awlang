@@ -26,6 +26,10 @@ struct type_hint {
 };
 
 auto infer_type(context& ctx, diagnostics_engine& diag, middle::expression& expr) -> type_hint;
+
+//! Infer type of the expression, and check that it can be used where \a type is expected
+void check_type(context& ctx, diagnostics_engine& diag, ir::type* type, middle::expression& expr);
+
 auto propagate_type(context& ctx, diagnostics_engine& diag, ir::type* type, middle::expression& expr) -> ir::type*;
 
 } // namespace aw::script

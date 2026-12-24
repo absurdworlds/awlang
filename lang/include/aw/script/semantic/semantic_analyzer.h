@@ -21,6 +21,8 @@ public:
 
 private:
 	diagnostics_engine& diag;
+	void check_return(context& ctx, middle::function& func);
+
 	location loc; // Location of the current expression
 
 	void visit(context& ctx, middle::declaration& decl);

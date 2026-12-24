@@ -29,6 +29,58 @@ bool is_number(ir::type* type)
 	       std::holds_alternative<ir::fp_type>(type->kind);
 }
 
+//! Types can have different names, or come from different modules
+bool is_same_type(const ir::type* a, const ir::type* b)
+{
+	if (a == b)
+		return true;
+	if (!a || !b || a->kind.index() != b->kind.index())
+		return false;
+
+	if (auto* lhs = get_if<ir::integer_type>(&a->kind)) {
+		auto* rhs = get_if<ir::integer_type>(&b->kind);
+		return lhs->size == rhs->size && lhs->is_signed == rhs->is_signed;
+	}
+	if (auto* lhs = get_if<ir::fp_type>(&a->kind))
+		return lhs->size == get_if<ir::fp_type>(&b->kind)->size;
+	if (auto* lhs = get_if<ir::pointer_type>(&a->kind))
+		return is_same_type(lhs->base_type, get_if<ir::pointer_type>(&b->kind)->base_type);
+	if (auto* lhs = get_if<ir::reference_type>(&a->kind))
+		return is_same_type(lhs->base_type, get_if<ir::reference_type>(&b->kind)->base_type);
+	if (auto* lhs = get_if<ir::array_type>(&a->kind)) {
+		auto* rhs = get_if<ir::array_type>(&b->kind);
+		return lhs->size == rhs->size && is_same_type(lhs->base_type, rhs->base_type);
+	}
+	if (auto* lhs = get_if<ir::struct_type>(&a->kind))
+		return lhs->decl == get_if<ir::struct_type>(&b->kind)->decl;
+
+	return a->name == b->name;
+}
+
+//! Check if a value of type \a from can be used where \a to is expected
+bool is_convertible(const ir::type* to, const ir::type* from)
+{
+	if (is_same_type(to, from))
+		return true;
+
+	if (auto* ptr = get_if<ir::pointer_type>(&to->kind)) {
+		if (from->name == "string_literal")
+			return to->name == "u8*";
+		if (auto* ref = get_if<ir::reference_type>(&from->kind))
+			return is_same_type(ptr->base_type, ref->base_type);
+	}
+
+	// An array can be initialized with a shorter one
+	if (auto* to_arr = get_if<ir::array_type>(&to->kind)) {
+		auto* from_arr = get_if<ir::array_type>(&from->kind);
+		return from_arr &&
+			is_same_type(to_arr->base_type, from_arr->base_type) &&
+			(!to_arr->size || !from_arr->size || *from_arr->size <= *to_arr->size);
+	}
+
+	return false;
+}
+
 struct type_inference_visitor
 {
 	context& ctx;
@@ -40,7 +92,7 @@ struct type_inference_visitor
 		if (!a || !b)
 			return nullptr;
 
-		if (a != b) {
+		if (!is_same_type(a, b)) {
 			// TODO: add convesion tables for types
 			if (a->name == "u8*" && b->name == "string_literal")
 				return a;
@@ -73,6 +125,19 @@ struct type_inference_visitor
 	}
 
 
+	//! Infer type of the expression, and check that it can be used where \a type is expected
+	void check_type(ir::type* type, expression& expr)
+	{
+		auto hint = infer_type(expr);
+		if (hint.is_ambiguous) {
+			propagate_type(type, expr);
+			return;
+		}
+
+		if (type && !is_convertible(type, hint.type))
+			error(diag, diagnostic_id::type_mismathch, expr.loc, type->name, hint.type->name);
+	}
+
 	//! Type of a literal when there's nothing else to infer it from
 	auto default_type(ir::type* type) -> ir::type*
 	{
@@ -102,8 +167,12 @@ struct type_inference_visitor
 	auto infer_type(cast_expression& expr) -> type_hint
 	{
 		auto from_type = infer_type(*expr.lhs);
-		if (from_type.is_ambiguous)
-			propagate_type(expr.to_type, *expr.lhs);
+		if (from_type.is_ambiguous) {
+			// Other types can't be represented by a literal, so convert it instead
+			const bool is_literal_type = is_number(expr.to_type) ||
+				get_if<ir::pointer_type>(&expr.to_type->kind);
+			propagate_type(is_literal_type ? expr.to_type : default_type(from_type), *expr.lhs);
+		}
 		return expr.to_type;
 	}
 
@@ -115,6 +184,8 @@ struct type_inference_visitor
 				propagate_type(default_type(hint), *expr.lhs);
 			return ctx.find_type("bool");
 		}
+		if (!hint.type)
+			return hint;
 		if (expr.op == ir::unary_operator::reference)
 			return ctx.add_type(ir::type{
 				.name = hint.type->name + "&",
@@ -128,8 +199,21 @@ struct type_inference_visitor
 
 	auto infer_type(binary_expression& expr) -> type_hint
 	{
+		if (is_logical_operation(expr.op)) {
+			auto* bool_type = ctx.find_type("bool");
+			check_type(bool_type, *expr.lhs);
+			check_type(bool_type, *expr.rhs);
+			return bool_type;
+		}
+
+		if (expr.op == ir::binary_operator::assignment) {
+			auto lhs_type = infer_type(*expr.lhs);
+			check_type(lhs_type, *expr.rhs);
+			return lhs_type;
+		}
+
 		auto hint = common_type(*expr.lhs, *expr.rhs);
-		if (is_logical_operation(expr.op) || is_comparison(expr.op)) {
+		if (is_comparison(expr.op)) {
 			if (hint.is_ambiguous) {
 				propagate_type(default_type(hint), *expr.lhs);
 				propagate_type(default_type(hint), *expr.rhs);
@@ -146,11 +230,8 @@ struct type_inference_visitor
 
 		auto& params = expr.func->args;
 
-		for (const auto& [expr, param] : aw::paired(expr.args, params)) {
-			auto hint = infer_type(expr);
-			if (hint.is_ambiguous)
-				propagate_type(param->type, expr);
-		}
+		for (const auto& [expr, param] : aw::paired(expr.args, params))
+			check_type(param->type, expr);
 
 		for (size_t i = params.size(), e = expr.args.size(); i<e; ++i) {
 			auto hint = infer_type(expr.args[i]);
@@ -203,9 +284,7 @@ struct type_inference_visitor
 
 	auto infer_type(if_expression& expr) -> type_hint
 	{
-		auto type = infer_type(*expr.if_expr);
-		if (type.is_ambiguous)
-			propagate_type(ctx.find_type("bool"), *expr.if_expr);
+		check_type(ctx.find_type("bool"), *expr.if_expr);
 		if (!expr.else_body)
 			return ctx.find_type("void");
 		return common_type(*expr.if_body, *expr.else_body);
@@ -244,24 +323,19 @@ struct type_inference_visitor
 		return ctx.find_type("string_literal");
 	}
 
-	auto infer_type(list_literal& expr) -> type_hint
+	// Types of the fields are checked later, when the type of the literal is known
+	auto infer_type(list_literal& /*expr*/) -> type_hint
 	{
-		for (auto& subexpr : expr.fields)
-			infer_type(subexpr);
 		return nullptr;
 	}
 
-	auto infer_type(numbered_list_literal& expr) -> type_hint
+	auto infer_type(numbered_list_literal& /*expr*/) -> type_hint
 	{
-		for (auto& field : expr.fields)
-			infer_type(*field.value);
 		return nullptr;
 	}
 
-	auto infer_type(struct_literal& expr) -> type_hint
+	auto infer_type(struct_literal& /*expr*/) -> type_hint
 	{
-		for (auto& field : expr.fields)
-			infer_type(*field.value);
 		return nullptr;
 	}
 
@@ -359,6 +433,9 @@ struct type_inference_visitor
 		if (get_if<ir::pointer_type>(&type->kind) && expr.value != "0")
 			return error(diag, diagnostic_id::type_mismathch, loc, type->name, std::string("numeric_literal"));
 
+		if (!is_number(type) && !get_if<ir::pointer_type>(&type->kind) && type->name != "numeric_literal")
+			return error(diag, diagnostic_id::type_mismathch, loc, type->name, std::string("numeric_literal"));
+
 		return (expr.type = type);
 	}
 
@@ -371,11 +448,13 @@ struct type_inference_visitor
 		expr.type = type;
 		if (auto arr_type = get_if<ir::array_type>(&type->kind)) {
 			for (auto& field : expr.fields)
-				propagate_type(arr_type->base_type, field);
+				check_type(arr_type->base_type, field);
 		} else if (auto struct_type = get_if<ir::struct_type>(&type->kind)) {
 			auto pairs = paired(struct_type->fields, expr.fields);
 			for (auto [struct_field, field] : pairs)
-				propagate_type(struct_field.type, field);
+				check_type(struct_field.type, field);
+		} else {
+			return error(diag, diagnostic_id::type_mismathch, loc, type->name, std::string("initializer list"));
 		}
 
 		return expr.type;
@@ -396,7 +475,7 @@ struct type_inference_visitor
 		expr.type = type;
 
 		for (auto& field : expr.fields) {
-			propagate_type(arr_type->base_type, *field.value);
+			check_type(arr_type->base_type, *field.value);
 		}
 
 		return expr.type;
@@ -417,17 +496,13 @@ struct type_inference_visitor
 		auto& struct_type = *expr.type;
 
 		for (auto& field : expr.fields) {
-			auto hint = infer_type(*field.value);
-			if (!hint.is_ambiguous)
-				continue;
-
 			auto* struct_field = struct_type.find_field(field.name);
 			if (!struct_field) {
 				error(diag, diagnostic_id::no_such_field, field.loc, type->name, field.name);
 				continue;
 			}
 
-			propagate_type(struct_field->type, *field.value);
+			check_type(struct_field->type, *field.value);
 		}
 
 		return type;
@@ -446,6 +521,12 @@ auto infer_type(context& ctx, diagnostics_engine& diag, middle::expression& expr
 {
 	type_inference_visitor visitor{ .ctx = ctx, .diag = diag };
 	return visitor.infer_type(expr);
+}
+
+void check_type(context& ctx, diagnostics_engine& diag, ir::type* type, middle::expression& expr)
+{
+	type_inference_visitor visitor{ .ctx = ctx, .diag = diag };
+	visitor.check_type(type, expr);
 }
 
 auto propagate_type(context& ctx, diagnostics_engine& diag, ir::type* type, middle::expression& expr) -> ir::type*

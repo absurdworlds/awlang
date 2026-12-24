@@ -410,9 +410,11 @@ auto parser::parse_while_statement() -> std::optional<ast::statement>
 
 auto parser::parse_return_statement() -> std::optional<ast::statement>
 {
+	const auto loc = tok.loc;
 	advance("return");
 
 	ast::return_statement stmt;
+	stmt.loc = loc;
 	if (tok == token_kind::l_brace) {
 		stmt.value = wrap(parse_struct_initializer());
 	} else if (!match(token_kind::semicolon)) {

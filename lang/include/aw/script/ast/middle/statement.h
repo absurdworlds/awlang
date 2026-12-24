@@ -27,6 +27,7 @@ struct empty_statement {
 
 struct return_statement {
 	std::unique_ptr<expression> value;
+	location loc;
 };
 
 struct if_else_statement {

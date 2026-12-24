@@ -281,6 +281,7 @@ struct convert_to_middle_visitor {
 	auto convert_stmt(const ast::return_statement& in_stmt) -> middle::return_statement
 	{
 		middle::return_statement stmt;
+		stmt.loc = in_stmt.loc;
 		if (in_stmt.value)
 			stmt.value = wrap(convert_expr(*in_stmt.value));
 		return stmt;

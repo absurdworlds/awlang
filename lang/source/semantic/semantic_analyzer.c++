@@ -16,6 +16,8 @@
 #include <aw/ranges/paired.h>
 #include <aw/ranges/ipairs.h>
 
+#include <algorithm>
+
 namespace aw::script {
 semantic_analyzer::semantic_analyzer(diagnostics_engine& diag)
 	: diag(diag)
@@ -93,6 +95,43 @@ void semantic_analyzer::visit(context& ctx, middle::declaration& decl)
 	return std::visit(ast_visitor, decl);
 }
 
+static bool always_returns(const middle::statement& stmt)
+{
+	if (std::holds_alternative<middle::return_statement>(stmt))
+		return true;
+	if (auto* block = std::get_if<middle::statement_block>(&stmt))
+		return std::any_of(block->begin(), block->end(), always_returns);
+	if (auto* cond = std::get_if<middle::if_else_statement>(&stmt))
+		return cond->if_body && cond->else_body &&
+			always_returns(*cond->if_body) &&
+			always_returns(*cond->else_body);
+	return false;
+}
+
+//! Value of the last expression is returned implicitly
+static auto implicit_return_value(middle::statement& stmt) -> middle::expression*
+{
+	if (auto* block = std::get_if<middle::statement_block>(&stmt))
+		return block->empty() ? nullptr : implicit_return_value(block->back());
+	return std::get_if<middle::expression>(&stmt);
+}
+
+void semantic_analyzer::check_return(context& ctx, middle::function& func)
+{
+	if (func.return_type->name == "void" || always_returns(*func.body))
+		return;
+
+	auto* value = implicit_return_value(*func.body);
+	// Type is not known if there was an error, or if it's an initializer list
+	if (value && (!value->type || value->type->name != "void")) {
+		// Checking the expression again would repeat the errors that are inside of it
+		if (!diag.has_error())
+			check_type(ctx, diag, func.return_type, *value);
+	} else {
+		error(diag, diagnostic_id::missing_return, func.loc, func.name, func.return_type->name);
+	}
+}
+
 void semantic_analyzer::visit(context& ctx, middle::function& func)
 {
 	for (auto& var : func.args)
@@ -111,6 +150,7 @@ void semantic_analyzer::visit(context& ctx, middle::function& func)
 		}
 
 		visit_stmt(ctx, *func.body);
+		check_return(ctx, func);
 
 		ctx.pop_scope();
 	}
@@ -132,18 +172,26 @@ void infer_array_size(middle::variable& var)
 void semantic_analyzer::visit(context& ctx, middle::variable& var)
 {
 	if (var.value) {
-		auto hint = infer_type(ctx, diag, *var.value);
-		if (!var.type) {
+		if (var.type) {
+			check_type(ctx, diag, var.type, *var.value);
+		} else {
+			auto hint = infer_type(ctx, diag, *var.value);
+			if (!hint.type) {
+				if (!diag.has_error())
+					error(diag, diagnostic_id::initializer_requires_a_type, var.loc, var.name);
+				return;
+			}
+
 			if (hint.type->name == "numeric_literal")
 				var.type = ctx.find_type("isize");
 			else if (hint.type->name == "float_literal")
 				var.type = ctx.find_type("f64");
 			else
 				var.type = hint.type;
-		}
 
-		if (hint.is_ambiguous)
-			propagate_type(ctx, diag, var.type, *var.value);
+			if (hint.is_ambiguous)
+				propagate_type(ctx, diag, var.type, *var.value);
+		}
 
 		visit_expr(ctx, *var.value);
 		infer_array_size(var);
@@ -202,8 +250,10 @@ void semantic_analyzer::visit_stmt(context& ctx, middle::statement_block& in_blo
 
 void semantic_analyzer::visit_stmt(context& ctx, middle::if_else_statement& stmt)
 {
-	if (stmt.if_expr)
-		visit_stmt(ctx, *stmt.if_expr);
+	if (stmt.if_expr) {
+		check_type(ctx, diag, ctx.find_type("bool"), *stmt.if_expr);
+		visit_expr(ctx, *stmt.if_expr);
+	}
 	if (stmt.if_body)
 		visit_stmt(ctx, *stmt.if_body);
 	if (stmt.else_body)
@@ -213,7 +263,7 @@ void semantic_analyzer::visit_stmt(context& ctx, middle::if_else_statement& stmt
 void semantic_analyzer::visit_stmt(context &ctx, middle::while_statement& stmt)
 {
 	if (stmt.cond_expr) {
-		infer_type(ctx, diag, *stmt.cond_expr);
+		check_type(ctx, diag, ctx.find_type("bool"), *stmt.cond_expr);
 		visit_expr(ctx, *stmt.cond_expr);
 	}
 	if (stmt.loop_body)
@@ -222,16 +272,14 @@ void semantic_analyzer::visit_stmt(context &ctx, middle::while_statement& stmt)
 
 void semantic_analyzer::visit_stmt(context& ctx, middle::return_statement& stmt)
 {
+	auto func = ctx.current_scope()->find_func("$func");
+	assert(func);
+
 	if (stmt.value) {
-		auto hint = infer_type(ctx, diag, *stmt.value);
+		check_type(ctx, diag, func->return_type, *stmt.value);
 		visit_expr(ctx, *stmt.value);
-
-		if (hint.is_ambiguous) {
-			auto func = ctx.current_scope()->find_func("$func");
-			assert(func);
-			propagate_type(ctx, diag, func->return_type, *stmt.value);
-		}
-
+	} else if (func->return_type->name != "void") {
+		error(diag, diagnostic_id::missing_return, stmt.loc, func->name, func->return_type->name);
 	}
 }
 
@@ -321,6 +369,9 @@ void visit_op(context& ctx, ir::type* type, ir::binary_operator& op)
 
 void visit_op(context& ctx, ir::type* ty, ir::unary_operator& op)
 {
+	if (!ty)
+		return;
+
 	if (auto* fp = std::get_if<ir::fp_type>(&ty->kind)) {
 		if (op == ir::unary_operator::minus)
 			op = ir::unary_operator::minus_fp;
@@ -382,12 +433,6 @@ void semantic_analyzer::visit_expr(context& ctx, middle::call_expression& call)
 void semantic_analyzer::visit_expr(context& ctx, middle::field_expression& expr)
 {
 	visit_expr(ctx, *expr.lhs);
-
-	ir::type* type = infer_type(ctx, diag, *expr.lhs);
-	if (!type) {
-		// TODO: error
-		return;
-	}
 }
 
 void semantic_analyzer::visit_expr(context& ctx, middle::if_expression& in_expr)
