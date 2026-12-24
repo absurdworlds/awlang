@@ -335,7 +335,8 @@ void semantic_analyzer::visit_expr(context& ctx, middle::expression& expr)
 	};
 
 	if (auto bin_expr = get_if<middle::binary_expression>(&expr)) {
-		visit_op(ctx, expr.type, bin_expr->op);
+		// Type of the expression itself is always bool for comparisons
+		visit_op(ctx, bin_expr->lhs->type, bin_expr->op);
 	} else if (auto un_expr = get_if<middle::unary_expression>(&expr)) {
 		visit_op(ctx, expr.type, un_expr->op);
 	}

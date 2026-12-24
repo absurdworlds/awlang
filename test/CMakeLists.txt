@@ -28,6 +28,7 @@ set(EXPECT_TESTS
 	codegen/pointer.aw
 	codegen/literal_types.aw
 	codegen/negation.aw
+	codegen/comparison.aw
 )
 
 set(NEGATIVE_TESTS

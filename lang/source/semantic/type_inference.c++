@@ -125,10 +125,15 @@ struct type_inference_visitor
 
 	auto infer_type(binary_expression& expr) -> type_hint
 	{
-		auto type = common_type(*expr.lhs, *expr.rhs);
-		if (is_logical_operation(expr.op) || is_comparison(expr.op))
+		auto hint = common_type(*expr.lhs, *expr.rhs);
+		if (is_logical_operation(expr.op) || is_comparison(expr.op)) {
+			if (hint.is_ambiguous) {
+				propagate_type(default_type(hint), *expr.lhs);
+				propagate_type(default_type(hint), *expr.rhs);
+			}
 			return ctx.find_type("bool");
-		return type;
+		}
+		return hint;
 	}
 
 	auto infer_type(call_expression& expr) -> type_hint

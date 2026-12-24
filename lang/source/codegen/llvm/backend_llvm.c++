@@ -688,14 +688,14 @@ auto gen_op(
 	case less_unsigned:
 		return builder.CreateICmpULT(lhs, rhs, "lttmp");
 	case less_equal_fp:
-		return builder.CreateFCmpOLT(lhs, rhs, "letmp");
+		return builder.CreateFCmpOLE(lhs, rhs, "letmp");
 
 	case less_equal:
 		return builder.CreateICmpSLE(lhs, rhs, "letmp");
 	case less_equal_unsigned:
 		return builder.CreateICmpULE(lhs, rhs, "letmp");
 	case less_fp:
-		return builder.CreateFCmpOLE(lhs, rhs, "letmp");
+		return builder.CreateFCmpOLT(lhs, rhs, "lttmp");
 
 	case greater:
 		return builder.CreateICmpSGT(lhs, rhs, "gttmp");
