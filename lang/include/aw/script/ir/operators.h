@@ -10,7 +10,7 @@ enum class unary_operator {
 	increment,
 	decrement,
 	negation,
-	logical_not = negation,
+	logical_not,
 	reference, // TODO: replace with a type of expression
 };
 

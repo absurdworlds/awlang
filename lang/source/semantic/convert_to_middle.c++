@@ -21,6 +21,7 @@ auto convert_operator(ast::unary_operator op) -> ir::unary_operator
 	case plus:
 		return unop::plus;
 	case logical_negation:
+		return unop::logical_not;
 	case binary_negation:
 		return unop::negation;
 	case reference:

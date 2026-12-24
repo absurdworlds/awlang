@@ -774,6 +774,8 @@ auto backend_llvm::gen(const middle::unary_expression& expr) -> llvm::Value*
 	case increment:
 		return CreateIncrement(builder, get_llvm_type(context, expr.lhs->type), val);
 	case decrement:
+	case logical_not:
+		return builder.CreateIsNull(val, "not");
 		return CreateDecrement(builder, get_llvm_type(context, expr.lhs->type), val);
 		break;
 	};

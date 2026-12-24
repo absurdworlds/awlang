@@ -55,19 +55,32 @@ struct type_inference_visitor
 		return a;
 	}
 
-	auto common_type(expression& lhs, expression& rhs) -> ir::type*
+	auto common_type(expression& lhs, expression& rhs) -> type_hint
 	{
 		auto lhs_type = infer_type(lhs);
 		auto rhs_type = infer_type(rhs);
+
+		// If both sides are literals, then the type depends on the context
+		const bool is_ambiguous = lhs_type.is_ambiguous && rhs_type.is_ambiguous;
 
 		if (rhs_type.is_ambiguous)
 			rhs_type = propagate_type(lhs_type, rhs);
 		if (lhs_type.is_ambiguous)
 			lhs_type = propagate_type(rhs_type, lhs);
 
-		return common_type(lhs_type, rhs_type);
+		return { common_type(lhs_type.type, rhs_type.type), is_ambiguous };
 	}
 
+
+	//! Type of a literal when there's nothing else to infer it from
+	auto default_type(ir::type* type) -> ir::type*
+	{
+		if (type && type->name == "numeric_literal")
+			return ctx.find_type("isize");
+		if (type && type->name == "float_literal")
+			return ctx.find_type("f64");
+		return type;
+	}
 
 	auto infer_type(expression& expr) -> type_hint
 	{
@@ -94,8 +107,11 @@ struct type_inference_visitor
 	auto infer_type(unary_expression& expr) -> type_hint
 	{
 		auto hint = infer_type(*expr.lhs);
-		if (expr.op == ir::unary_operator::logical_not)
+		if (expr.op == ir::unary_operator::logical_not) {
+			if (hint.is_ambiguous)
+				propagate_type(default_type(hint), *expr.lhs);
 			return ctx.find_type("bool");
+		}
 		if (expr.op == ir::unary_operator::reference)
 			return ctx.add_type(ir::type{
 				.name = hint.type->name + "&",
@@ -123,13 +139,16 @@ struct type_inference_visitor
 		auto& params = expr.func->args;
 
 		for (const auto& [expr, param] : aw::paired(expr.args, params)) {
-			auto type = infer_type(expr);
-			if (!type)
+			auto hint = infer_type(expr);
+			if (hint.is_ambiguous)
 				propagate_type(param->type, expr);
 		}
 
-		for (size_t i = params.size(), e = expr.args.size(); i<e; ++i)
-			infer_type(expr.args[i]);
+		for (size_t i = params.size(), e = expr.args.size(); i<e; ++i) {
+			auto hint = infer_type(expr.args[i]);
+			if (hint.is_ambiguous)
+				propagate_type(default_type(hint), expr.args[i]);
+		}
 
 		return expr.func->return_type;
 	}
@@ -193,16 +212,18 @@ struct type_inference_visitor
 
 	auto infer_type(numeric_literal& expr) -> type_hint
 	{
-		if (expr.type)
+		auto* literal_type = ctx.find_type("numeric_literal");
+		if (expr.type && expr.type != literal_type)
 			return expr.type;
-		return { ctx.find_type("numeric_literal"), true };
+		return { literal_type, true };
 	}
 
 	auto infer_type(float_literal& expr) -> type_hint
 	{
-		if (expr.type)
+		auto* literal_type = ctx.find_type("float_literal");
+		if (expr.type && expr.type != literal_type)
 			return expr.type;
-		return { ctx.find_type("float_literal"), true };
+		return { literal_type, true };
 	}
 
 	auto infer_type(bool_literal& /*expr*/) -> type_hint
@@ -238,6 +259,9 @@ struct type_inference_visitor
 
 	auto propagate_type(ir::type* type, expression& expr) -> ir::type*
 	{
+		if (!type)
+			return expr.type;
+
 		auto expr_visitor = [this, type] (auto& expr) -> ir::type*
 		{
 			return propagate_type(type, expr);
@@ -308,6 +332,9 @@ struct type_inference_visitor
 
 	auto propagate_type(ir::type* type, float_literal& expr) -> ir::type*
 	{
+		if (!get_if<ir::fp_type>(&type->kind) && type->name != "float_literal")
+			return error(diag, diagnostic_id::type_mismathch, location(), type->name, std::string("float_literal"));
+
 		return (expr.type = type);
 	}
 
@@ -376,8 +403,8 @@ struct type_inference_visitor
 		auto& struct_type = *expr.type;
 
 		for (auto& field : expr.fields) {
-			ir::type* type = infer_type(*field.value);
-			if (type)
+			auto hint = infer_type(*field.value);
+			if (!hint.is_ambiguous)
 				continue;
 
 			auto* struct_field = struct_type.find_field(field.name);

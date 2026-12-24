@@ -16,7 +16,7 @@ struct type_hint {
 		: type(type), is_ambiguous(!type)
 	{}
 	type_hint(ir::type* type, bool is_ambiguous)
-		: type(type), is_ambiguous(is_ambiguous)
+		: type(type), is_ambiguous(is_ambiguous || !type)
 	{}
 
 	operator ir::type*() const { return type; }

@@ -11,6 +11,7 @@ set(TESTS
 	errors/not_implemented_yet.aw
 	errors/recovery.aw
 	errors/pointer_nonzero_init.aw
+	errors/float_to_integer.aw
 	codegen/array.aw
 	codegen/array_of_structs.aw
 	codegen/function.aw
@@ -25,6 +26,8 @@ set(EXPECT_TESTS
 	syntax/subscript.aw
 	codegen/chain.aw
 	codegen/pointer.aw
+	codegen/literal_types.aw
+	codegen/negation.aw
 )
 
 set(NEGATIVE_TESTS
@@ -33,6 +36,7 @@ set(NEGATIVE_TESTS
 	errors/not_implemented_yet.aw
 	errors/recovery.aw
 	errors/pointer_nonzero_init.aw
+	errors/float_to_integer.aw
 )
 
 option(AWSCRIPT_NIY_TESTS "Run tests for NIY functionality" OFF)
