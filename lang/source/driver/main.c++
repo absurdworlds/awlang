@@ -194,33 +194,43 @@ auto create_module_tree(
 	return mtree;
 }
 
-auto compile_modules(backend& backend, const module_tree& mtree, const options& options)
-	-> std::vector<std::string>
+bool compile_modules(
+	backend& backend,
+	const module_tree& mtree,
+	const options& options,
+	std::vector<std::string>& objects)
 {
 	stopwatch _("backend");
 
 	backend.set_target();
 	backend.set_optimization_level(options.opt_level);
 
-	std::vector<std::string> objects;
+	bool success = true;
 	for (const auto& mod : mtree.modules)
 	{
-		backend.create_module(mod);
-		backend.optimize_module();
+		const bool created = backend.create_module(mod);
+		if (created)
+			backend.optimize_module();
 		if (options.dump_ir)
 			backend.dump_ir();
+		if (!created) {
+			success = false;
+			continue;
+		}
 
 		//TODO: write objects to a temporaty directory when mode == mode::link
 		//if (options.mode == mode::make_obj)
 		if (options.mode != mode::dry_run) {
 			auto dir_path = std::filesystem::path(mod.dir_path);
 			auto output = (dir_path/mod.name).replace_extension(".o").generic_string();
-			backend.write_object_file(output);
-			objects.push_back(output);
+			if (backend.write_object_file(output))
+				objects.push_back(output);
+			else
+				success = false;
 		}
 	}
 
-	return objects;
+	return success;
 }
 
 int run_compiler(const options& options)
@@ -267,7 +277,8 @@ int run_compiler(const options& options)
 	if (!backend)
 		return EXIT_FAILURE;
 
-	auto objects = compile_modules(*backend, mtree, options);
+	std::vector<std::string> objects;
+	const bool compiled = compile_modules(*backend, mtree, options, objects);
 
 	std::string output_file = options.output_file;
 	if (output_file.empty()) {
@@ -278,7 +289,7 @@ int run_compiler(const options& options)
 
 	if (options.mode == mode::link)
 	{
-		const bool linked = run_linker({
+		const bool linked = compiled && run_linker({
 			.linker = default_linker(),
 			.output_file = output_file,
 			.objects = objects,
@@ -289,19 +300,19 @@ int run_compiler(const options& options)
 			std::filesystem::remove(object);
 		}
 
-		if (!linked) {
+		if (compiled && !linked) {
 			// TODO: use diagnostics_engine?
 			std::cerr << "Linking failed.\n";
 			return EXIT_FAILURE;
 		}
 
 		// TODO: remove
-		if (options.eval) {
+		if (compiled && options.eval) {
 			process::run(output_file, {});
 		}
 	}
 
-	return EXIT_SUCCESS;
+	return compiled ? EXIT_SUCCESS : EXIT_FAILURE;
 }
 
 } // namespace aw::script::driver

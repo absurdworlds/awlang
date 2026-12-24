@@ -120,7 +120,7 @@ bool backend_llvm::create_module(const middle::module& mod)
 
 	gen_global_ctors();
 
-	return true;
+	return !diag.has_error();
 }
 
 bool backend_llvm::optimize_module()
@@ -336,9 +336,9 @@ auto backend_llvm::gen(const middle::function& decl) -> llvm::Value*
 		return func;
 	}
 
-	// TODO: this bit crashes sometimes
-	func->eraseFromParent();
-	return nullptr;
+	// Don't erase the function itself, it may be already used by other functions
+	func->deleteBody();
+	return error(diag, diagnostic_id::codegen_failed, location(), decl.name);
 }
 
 auto backend_llvm::gen(const std::unique_ptr<middle::statement>& stmt) -> llvm::Value*
@@ -470,15 +470,20 @@ auto backend_llvm::gen(const middle::while_statement& stmt) -> llvm::Value*
 auto backend_llvm::gen(const middle::statement_block& list) -> llvm::Value*
 {
 	Value* ret = UndefValue::get(Type::getVoidTy(context));
-	for (const auto& stmt : list)
+	for (const auto& stmt : list) {
 		ret = gen(stmt);
+		if (!ret)
+			return nullptr;
+	}
 	return ret;
 }
 
 auto backend_llvm::gen(const middle::return_statement& stmt) -> llvm::Value*
 {
-	if (stmt.value)
-		return builder.CreateRet(gen(*stmt.value));
+	if (stmt.value) {
+		auto* value = gen(*stmt.value);
+		return value ? builder.CreateRet(value) : nullptr;
+	}
 	return builder.CreateRetVoid();
 }
 
@@ -769,13 +774,13 @@ auto backend_llvm::gen(const middle::unary_expression& expr) -> llvm::Value*
 		return val;
 	case negation:
 		return builder.CreateNot(val, "not");
+	case logical_not:
+		return builder.CreateIsNull(val, "not");
 	case reference:
 		return val;
 	case increment:
 		return CreateIncrement(builder, get_llvm_type(context, expr.lhs->type), val);
 	case decrement:
-	case logical_not:
-		return builder.CreateIsNull(val, "not");
 		return CreateDecrement(builder, get_llvm_type(context, expr.lhs->type), val);
 		break;
 	};
@@ -971,6 +976,8 @@ auto backend_llvm::gen(const middle::list_literal& expr, std::string_view name) 
 
 		for (const auto& [i, init] : ipairs(expr.fields)) {
 			auto value = gen(init);
+			if (!value)
+				return nullptr;
 
 			auto gep = builder.CreateGEP(
 				llvm_type, obj,
@@ -981,6 +988,8 @@ auto backend_llvm::gen(const middle::list_literal& expr, std::string_view name) 
 	} else if (auto* type = get_if<ir::array_type>(&expr.type->kind)) {
 		for (const auto& [i,init] : ipairs(expr.fields)) {
 			auto value = gen(init);
+			if (!value)
+				return nullptr;
 
 			auto gep = builder.CreateGEP(
 				llvm_type, obj,
@@ -1003,6 +1012,8 @@ auto backend_llvm::gen(const middle::numbered_list_literal& expr, std::string_vi
 
 	for (const auto& init : expr.fields) {
 		auto value = gen(init.value);
+		if (!value)
+			return nullptr;
 
 		auto gep = builder.CreateGEP(
 			llvm_type, obj,
@@ -1031,6 +1042,8 @@ auto backend_llvm::gen(const middle::struct_literal& expr, std::string_view name
 		int index = get_element_index(*decl, init.name);
 
 		auto value = gen(init.value);
+		if (!value)
+			return nullptr;
 
 		auto gep = builder.CreateGEP(
 			type, obj,

@@ -2,6 +2,8 @@
 
 #include <llvm/IR/Module.h>
 
+#include <aw/script/diag/error_t.h>
+
 #include <aw/types/array_view.h>
 
 namespace aw::script {
@@ -28,7 +30,7 @@ void backend_llvm::create_global_ctor_body(llvm::Function* func, llvm::GlobalVar
 	builder.SetInsertPoint(entry);
 	auto init = gen(expr); // TODO: create a separate visitor class that takes a reference to IRBuilder
 	if (!init) {
-		assert(!"Codegen didn't work");
+		error(diag, diagnostic_id::codegen_failed, location(), std::string(var->getName()));
 		return;
 	}
 	builder.CreateStore(init, var);
