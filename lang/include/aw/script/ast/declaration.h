@@ -30,6 +30,7 @@ struct variable {
 	ast::type type;
 	ast::access access;
 	std::optional<expression> value;
+	location loc;
 };
 
 struct variadic_parameter {
@@ -48,6 +49,7 @@ struct function {
 	parameter_list params;
 
 	std::unique_ptr<statement> body;
+	location loc;
 
 	bool is_variadic() const { return params.variadic.has_value(); }
 };

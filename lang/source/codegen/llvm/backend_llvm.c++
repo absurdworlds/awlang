@@ -343,15 +343,17 @@ auto backend_llvm::gen(const middle::function& decl) -> llvm::Value*
 			}
 		}
 
-		if (llvm::verifyFunction(*func, &errs()))
-			return error(diag, diagnostic_id::invalid_codegen, location(), decl.name);
+		if (llvm::verifyFunction(*func, &errs())) {
+			errs() << '\n';
+			return error(diag, diagnostic_id::invalid_codegen, decl.loc, decl.name);
+		}
 
 		return func;
 	}
 
 	// Don't erase the function itself, it may be already used by other functions
 	func->deleteBody();
-	return error(diag, diagnostic_id::codegen_failed, location(), decl.name);
+	return error(diag, diagnostic_id::codegen_failed, decl.loc, decl.name);
 }
 
 auto backend_llvm::gen(const std::unique_ptr<middle::statement>& stmt) -> llvm::Value*

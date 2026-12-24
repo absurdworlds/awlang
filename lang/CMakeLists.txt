@@ -2,6 +2,7 @@
 aw_add_library(awscript-lang STATIC
 	HEADERS
 		include/aw/script/utility/location.h
+		include/aw/script/utility/location_guard.h
 		include/aw/script/lexer/lexer.h
 		include/aw/script/lexer/source_buffer.h
 		include/aw/script/lexer/source_manager.h

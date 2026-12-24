@@ -105,7 +105,7 @@ auto parser::parse_declaration_list(decl_type type) -> ast::decl_list
 
 auto parser::parse_variable_declaration(ast::access access) -> std::optional<ast::variable>
 {
-	ast::variable var{ .access = access };
+	ast::variable var{ .access = access, .loc = tok.loc };
 	if (const auto name = parse_identifier())
 		var.name = *name;
 
@@ -123,6 +123,7 @@ auto parser::parse_initializer_field() -> std::optional<ast::struct_literal::fie
 	using field = ast::struct_literal::field;
 
 	field result;
+	result.loc = tok.loc;
 	if (match(token_kind::dot)) {
 		if (!in(tok, token_kind::identifier, token_kind::number))
 			return error(diag, diagnostic_id::expected_identifier, tok);
@@ -137,7 +138,7 @@ auto parser::parse_initializer_field() -> std::optional<ast::struct_literal::fie
 		expect(token_kind::equal);
 	}
 
-	if (match(token_kind::l_brace)) {
+	if (tok == token_kind::l_brace) {
 		result.value = wrap(parse_struct_initializer());
 	} else {
 		result.value = wrap(parse_expression());
@@ -150,6 +151,9 @@ auto parser::parse_initializer_field() -> std::optional<ast::struct_literal::fie
 
 auto parser::parse_struct_initializer() -> std::optional<ast::expression>
 {
+	const auto loc = tok.loc;
+	advance(token_kind::l_brace);
+
 	ast::struct_literal init;
 	while (!match(token_kind::r_brace)) {
 		if (check_eof(token_kind::r_brace))
@@ -167,12 +171,14 @@ auto parser::parse_struct_initializer() -> std::optional<ast::expression>
 		expect(token_kind::comma);
 	}
 
-	return init;
+	ast::expression expr = std::move(init);
+	expr.loc = loc;
+	return expr;
 }
 
 auto parser::parse_variable_initializer() -> std::optional<ast::expression>
 {
-	if (match(token_kind::l_brace))
+	if (tok == token_kind::l_brace)
 		return parse_struct_initializer();
 
 	// TODO: parse until ';' or a reasonable place to start parsing the next thing
@@ -270,6 +276,7 @@ auto parser::parse_import_declaration() -> std::optional<ast::declaration>
 auto parser::parse_function_prototype() -> std::optional<ast::function>
 {
 	ast::function func;
+	func.loc = tok.loc;
 	if (const auto name = parse_identifier())
 		func.name = *name;
 

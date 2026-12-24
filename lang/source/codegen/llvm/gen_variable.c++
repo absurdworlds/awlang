@@ -30,7 +30,7 @@ void backend_llvm::create_global_ctor_body(llvm::Function* func, llvm::GlobalVar
 	builder.SetInsertPoint(entry);
 	auto init = gen(expr); // TODO: create a separate visitor class that takes a reference to IRBuilder
 	if (!init) {
-		error(diag, diagnostic_id::codegen_failed, location(), std::string(var->getName()));
+		error(diag, diagnostic_id::codegen_failed, expr.loc, std::string(var->getName()));
 		return;
 	}
 	builder.CreateStore(init, var);

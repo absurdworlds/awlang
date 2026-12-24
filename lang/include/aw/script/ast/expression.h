@@ -13,6 +13,7 @@
 #include <aw/script/ast/operators.h>
 #include <aw/script/ast/type.h>
 #include <aw/script/utility/hard_alias.h>
+#include <aw/script/utility/location.h>
 
 #include <aw/types/string_view.h>
 
@@ -42,6 +43,7 @@ struct binary_expression {
 	binary_operator op;
 	std::unique_ptr<expression> lhs;
 	std::unique_ptr<expression> rhs;
+	location op_loc;
 };
 
 struct field_expression {
@@ -86,6 +88,7 @@ struct struct_literal {
 		struct_literal::kind kind = positional;
 		std::string_view name;
 		std::unique_ptr<expression> value;
+		location loc;
 	};
 	using field_vec = noncopyable<std::vector<field>>;
 	field_vec fields;
@@ -115,6 +118,8 @@ using expression_variant = std::variant<
 
 struct expression : expression_variant
 {
+	location loc;
+
 	using expression_variant::expression_variant;
 	using expression_variant::operator=;
 };

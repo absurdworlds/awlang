@@ -2,6 +2,7 @@
 
 #include "aw/script/ast/middle/module.h"
 #include "aw/script/diag/error_t.h"
+#include <aw/script/utility/location_guard.h>
 
 namespace aw::script {
 using namespace middle;
@@ -10,6 +11,7 @@ struct resolver {
 	context& ctx;
 	diagnostics_engine& diag;
 	const module_tree& mtree;
+	location loc; // Location of the current expression
 
 	/*
 	 * Declarations
@@ -115,6 +117,8 @@ struct resolver {
 	 */
 	void visit_expr(expression& expr)
 	{
+		location_guard _(loc, expr.loc);
+
 		auto expr_visitor = [this] (auto& expr)
 		{
 			return visit_expr(expr);
@@ -160,7 +164,7 @@ struct resolver {
 		}
 
 		if (!call.func)
-			error(diag, diagnostic_id::undefined_function, location(), call.func_name);
+			error(diag, diagnostic_id::undefined_function, loc, call.func_name);
 	}
 
 	void visit_expr(subscript_expression& expr)
@@ -191,7 +195,7 @@ struct resolver {
 		assert(expr.name.path.empty());
 		expr.ref = ctx.current_scope()->find_var(expr.name.name);
 		if (!expr.ref)
-			error(diag, diagnostic_id::undefined_variable, location(), expr.name);
+			error(diag, diagnostic_id::undefined_variable, loc, expr.name);
 	}
 
 	void visit_expr(list_literal& expr)

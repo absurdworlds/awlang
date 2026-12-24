@@ -2,6 +2,7 @@
 
 #include <aw/script/lexer/source_manager.h>
 
+#include <algorithm>
 #include <iostream> //temporary
 
 namespace aw::script {
@@ -13,23 +14,20 @@ struct source_position {
 
 source_position count_lines(const char* begin, const char* end, ptrdiff_t offset)
 {
-	auto pos  = begin;
-	auto last = pos + offset;
-	auto prev = pos;
-
-	assert(last <= end);
-	last = std::min(last, end);
+	assert(offset <= end - begin);
+	const auto last = std::min(begin + offset, end);
 
 	size_t row = 1;
+	auto line_start = begin;
 
-	while (pos++ < last) {
+	for (auto pos = begin; pos < last; ++pos) {
 		if (*pos == '\n') {
-			prev = pos;
+			line_start = pos + 1;
 			++row;
 		}
 	}
 
-	size_t column = last - prev;
+	size_t column = last - line_start + 1;
 
 	return {row, column};
 }

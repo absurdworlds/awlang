@@ -14,6 +14,7 @@
 #include <aw/script/ir/type.h>
 
 #include <aw/script/ir/operators.h>
+#include <aw/script/utility/location.h>
 #include <aw/script/utility/value_ptr.h>
 
 #include <memory>
@@ -105,6 +106,7 @@ struct struct_literal {
 	struct field {
 		std::string name;
 		value_ptr<expression> value;
+		location loc;
 	};
 	std::vector<field> fields;
 };
@@ -136,6 +138,7 @@ using expression_variant = std::variant<
 struct expression : expression_variant
 {
 	ir::type* type = nullptr;
+	location loc;
 
 	using expression_variant::expression_variant;
 	using expression_variant::operator=;

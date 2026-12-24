@@ -413,7 +413,7 @@ auto parser::parse_return_statement() -> std::optional<ast::statement>
 	advance("return");
 
 	ast::return_statement stmt;
-	if (match(token_kind::l_brace)) {
+	if (tok == token_kind::l_brace) {
 		stmt.value = wrap(parse_struct_initializer());
 	} else if (!match(token_kind::semicolon)) {
 		stmt.value = wrap(parse_expression());
@@ -471,10 +471,13 @@ auto parser::parse_cast_expression(ast::expression lhs) -> ast::expression
 		return lhs;
 	}
 
-	return ast::cast_expression{
+	const auto loc = lhs.loc;
+	ast::expression expr = ast::cast_expression{
 		.to_type = std::move(*type),
 		.lhs = wrap(std::move(lhs)),
 	};
+	expr.loc = loc;
+	return expr;
 }
 
 auto parser::parse_array_subscript(ast::expression lhs) -> ast::expression
@@ -483,6 +486,7 @@ auto parser::parse_array_subscript(ast::expression lhs) -> ast::expression
 
 	ast::subscript_expression expr;
 
+	const auto loc = lhs.loc;
 	expr.lhs = wrap(std::move(lhs));
 
 	if (!match(token_kind::r_square)) {
@@ -502,7 +506,9 @@ auto parser::parse_array_subscript(ast::expression lhs) -> ast::expression
 		}
 	}
 
-	return expr;
+	ast::expression result = std::move(expr);
+	result.loc = loc;
+	return result;
 }
 
 auto parser::parse_postfix_expression(ast::expression lhs) -> ast::expression
@@ -524,18 +530,26 @@ auto parser::parse_postfix_expression(ast::expression lhs) -> ast::expression
 
 auto parser::parse_unary_expression() -> std::optional<ast::expression>
 {
-	auto op = parse_unary_operator(tok);
-	if (!op)
-		return parse_primary_expression();
+	const auto loc = tok.loc;
 
-	ast::unary_expression expr {
+	auto op = parse_unary_operator(tok);
+	if (!op) {
+		auto expr = parse_primary_expression();
+		if (expr)
+			expr->loc = loc;
+		return expr;
+	}
+
+	ast::unary_expression unary {
 		.op = *op,
 		.lhs = wrap(parse_unary_expression())
 	};
 
-	if (!expr.lhs)
+	if (!unary.lhs)
 		return {};
 
+	ast::expression expr = std::move(unary);
+	expr.loc = loc;
 	return expr;
 }
 
@@ -543,6 +557,7 @@ auto parser::parse_field_expression(ast::expression lhs) -> ast::expression
 {
 	advance(token_kind::dot);
 
+	const auto loc = tok.loc;
 	auto name = parse_identifier();
 	if (!name)
 		return {};
@@ -552,10 +567,12 @@ auto parser::parse_field_expression(ast::expression lhs) -> ast::expression
 		return parse_call_expression(name);
 #endif
 
-	return parse_postfix_expression(ast::field_expression{
+	ast::expression expr = ast::field_expression{
 		.lhs = wrap(std::move(lhs)),
 		.name = std::string(*name),
-	});
+	};
+	expr.loc = loc;
+	return parse_postfix_expression(std::move(expr));
 }
 
 static precedence increment_prec(precedence prec, int count)
@@ -572,6 +589,7 @@ auto parser::parse_binary_expression(ast::expression lhs, precedence min_prec) -
 		if (cur_prec < min_prec)
 			break;
 
+		const auto op_loc = tok.loc;
 		auto op = parse_binary_operator(tok);
 		assert(op && "token_precedence implemented incorrectly!");
 
@@ -595,11 +613,14 @@ auto parser::parse_binary_expression(ast::expression lhs, precedence min_prec) -
 			);
 		}
 
+		const auto start_loc = lhs.loc;
 		lhs = ast::binary_expression {
 			.op = *op,
 			.lhs = wrap(std::move(lhs)),
 			.rhs = wrap(std::move(*rhs)),
+			.op_loc = op_loc,
 		};
+		lhs.loc = start_loc;
 	}
 
 	return lhs;

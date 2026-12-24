@@ -41,6 +41,12 @@ set(NEGATIVE_TESTS
 	errors/float_to_integer.aw
 )
 
+set(ERROR_TESTS
+	errors/reference_location.aw
+	errors/type_location.aw
+	errors/module_location.aw
+)
+
 option(AWSCRIPT_NIY_TESTS "Run tests for NIY functionality" OFF)
 if (AWSCRIPT_NIY_TESTS)
 	list(APPEND TESTS
@@ -59,6 +65,17 @@ foreach (test ${EXPECT_TESTS})
 			$<TARGET_FILE:awscriptc>
 			${CMAKE_CURRENT_SOURCE_DIR}/${test}
 			${CMAKE_CURRENT_BINARY_DIR}/${name}_expect
+	)
+	set_property(TEST ${test} PROPERTY TIMEOUT 5)
+endforeach()
+
+foreach (test ${ERROR_TESTS})
+	add_test (
+		NAME ${test}
+		COMMAND ${Python3_EXECUTABLE}
+			${CMAKE_CURRENT_SOURCE_DIR}/run_error_test.py
+			$<TARGET_FILE:awscriptc>
+			${CMAKE_CURRENT_SOURCE_DIR}/${test}
 	)
 	set_property(TEST ${test} PROPERTY TIMEOUT 5)
 endforeach()

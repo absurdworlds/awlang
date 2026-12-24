@@ -2,7 +2,7 @@
 
 #include "aw/script/ast/middle/module.h"
 #include <aw/script/diag/error_t.h>
-#include <aw/script/utility/location.h>
+#include <aw/script/utility/location_guard.h>
 
 #include <aw/algorithm/in.h>
 
@@ -33,6 +33,7 @@ struct type_inference_visitor
 {
 	context& ctx;
 	diagnostics_engine& diag;
+	location loc; // Location of the current expression
 
 	auto common_type(ir::type* a, ir::type* b) -> ir::type*
 	{
@@ -49,7 +50,7 @@ struct type_inference_visitor
 				return a;
 			if (a->name == "numeric_literal" && is_number(b))
 				return b;
-			return error(diag, diagnostic_id::type_mismathch, location(), a->name, b->name);
+			return error(diag, diagnostic_id::type_mismathch, loc, a->name, b->name);
 		}
 
 		return a;
@@ -84,6 +85,8 @@ struct type_inference_visitor
 
 	auto infer_type(expression& expr) -> type_hint
 	{
+		location_guard _(loc, expr.loc);
+
 		auto expr_visitor = [this] (auto& expr) -> type_hint
 		{
 			return infer_type(expr);
@@ -163,13 +166,13 @@ struct type_inference_visitor
 		if (!expr.type) {
 			auto hint = infer_type(*expr.lhs);
 			if (!hint) {
-				error(diag, diagnostic_id::is_not_a_struct_type, location());
+				error(diag, diagnostic_id::is_not_a_struct_type, loc);
 				return nullptr;
 			}
 
 			expr.type = get_if<ir::struct_type>(&hint.type->kind);
 			if (!expr.type) {
-				error(diag, diagnostic_id::is_not_a_struct_type, location());
+				error(diag, diagnostic_id::is_not_a_struct_type, loc);
 				return nullptr;
 			}
 		}
@@ -178,7 +181,7 @@ struct type_inference_visitor
 		if (auto* field = type->find_field(expr.name))
 			return field->type;
 
-		error(diag, diagnostic_id::no_such_field, location(), type->decl->name, expr.name);
+		error(diag, diagnostic_id::no_such_field, loc, type->decl->name, expr.name);
 		return nullptr;
 	}
 
@@ -267,6 +270,12 @@ struct type_inference_visitor
 		if (!type)
 			return expr.type;
 
+		// Type mismatch was already reported by infer_type
+		if (!expr.type && get_if<binary_expression>(&expr))
+			return nullptr;
+
+		location_guard _(loc, expr.loc);
+
 		auto expr_visitor = [this, type] (auto& expr) -> ir::type*
 		{
 			return propagate_type(type, expr);
@@ -338,7 +347,7 @@ struct type_inference_visitor
 	auto propagate_type(ir::type* type, float_literal& expr) -> ir::type*
 	{
 		if (!get_if<ir::fp_type>(&type->kind) && type->name != "float_literal")
-			return error(diag, diagnostic_id::type_mismathch, location(), type->name, std::string("float_literal"));
+			return error(diag, diagnostic_id::type_mismathch, loc, type->name, std::string("float_literal"));
 
 		return (expr.type = type);
 	}
@@ -348,7 +357,7 @@ struct type_inference_visitor
 		// Only a literal `0` may stand in for a null pointer; any other
 		// integer literal assigned to a pointer type is a real mismatch.
 		if (get_if<ir::pointer_type>(&type->kind) && expr.value != "0")
-			return error(diag, diagnostic_id::type_mismathch, location(), type->name, std::string("numeric_literal"));
+			return error(diag, diagnostic_id::type_mismathch, loc, type->name, std::string("numeric_literal"));
 
 		return (expr.type = type);
 	}
@@ -380,7 +389,7 @@ struct type_inference_visitor
 
 		auto arr_type = get_if<ir::array_type>(&type->kind);
 		if (!arr_type) {
-			error(diag, diagnostic_id::is_not_an_array_type, location(), type->name);
+			error(diag, diagnostic_id::is_not_an_array_type, loc, type->name);
 			return nullptr;
 		}
 
@@ -401,7 +410,7 @@ struct type_inference_visitor
 
 		expr.type = get_if<ir::struct_type>(&type->kind);
 		if (!expr.type) {
-			error(diag, diagnostic_id::is_not_a_struct_type, location(), type->name);
+			error(diag, diagnostic_id::is_not_a_struct_type, loc, type->name);
 			return nullptr;
 		}
 
@@ -414,7 +423,7 @@ struct type_inference_visitor
 
 			auto* struct_field = struct_type.find_field(field.name);
 			if (!struct_field) {
-				error(diag, diagnostic_id::no_such_field, location(), type->name, field.name);
+				error(diag, diagnostic_id::no_such_field, field.loc, type->name, field.name);
 				continue;
 			}
 

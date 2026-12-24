@@ -8,6 +8,7 @@
 #include "aw/script/semantic/dependency_resolver.h"
 
 #include <aw/script/semantic/scope.h>
+#include <aw/script/utility/location_guard.h>
 #include <aw/script/utility/wrap.h>
 
 #include <aw/script/diag/error_t.h>
@@ -105,7 +106,7 @@ void semantic_analyzer::visit(context& ctx, middle::function& func)
 
 		if (func.is_variadic) {
 			using namespace std::string_view_literals;
-			error(diag, diagnostic_id::not_implemented_yet, location(), "variadic functions"sv);
+			error(diag, diagnostic_id::not_implemented_yet, func.loc, "variadic functions"sv);
 			return;
 		}
 
@@ -242,7 +243,7 @@ void semantic_analyzer::visit_stmt(context& ctx, middle::expression& expr)
 {
 	if (!expr.type)
 		expr.type = infer_type(ctx, diag, expr);
-	assert(expr.type);
+	assert(expr.type || diag.has_error());
 	visit_expr(ctx, expr);
 }
 
@@ -329,6 +330,8 @@ void visit_op(context& ctx, ir::type* ty, ir::unary_operator& op)
 
 void semantic_analyzer::visit_expr(context& ctx, middle::expression& expr)
 {
+	location_guard _(loc, expr.loc);
+
 	auto expr_visitor = [this, &ctx] (auto& expr)
 	{
 		return visit_expr(ctx, expr);
@@ -370,7 +373,7 @@ void semantic_analyzer::visit_expr(context& ctx, middle::call_expression& call)
 		const auto n_args = call.args.size();
 		if (n_params != n_args) {
 			// TODO: distinguish "not enough" and "too many"
-			error(diag, diagnostic_id::not_enough_arguments, location(),
+			error(diag, diagnostic_id::not_enough_arguments, loc,
 				call.func_name, std::to_string(n_params), std::to_string(n_args));
 		}
 	}

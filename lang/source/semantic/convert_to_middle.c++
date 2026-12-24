@@ -146,11 +146,11 @@ struct convert_to_middle_visitor {
 			if (mod.name.empty()) {
 				mod.name = mod_hdr->name;
 			} else {
-				error(diag, diagnostic_id::module_redeclaration, location());
+				error(diag, diagnostic_id::module_redeclaration, in_decl.start_token.loc);
 			}
 
 			if (!mod.decls.empty()) {
-				error(diag, diagnostic_id::module_bad_loc, location());
+				error(diag, diagnostic_id::module_bad_loc, in_decl.start_token.loc);
 			}
 		} else {
 			mod.decls.push_back(wrap(convert_decl(in_decl)));
@@ -195,6 +195,7 @@ struct convert_to_middle_visitor {
 	{
 		middle::variable var;
 		var.name = in_var.name;
+		var.loc = in_var.loc;
 		var.access = in_var.access;
 		if (!get_if<ast::unknown_type>(&in_var.type))
 			var.type = ctx.create_type(in_var.type);
@@ -211,6 +212,7 @@ struct convert_to_middle_visitor {
 	{
 		middle::function func;
 		func.name = in_func.name;
+		func.loc = in_func.loc;
 		func.return_type = ctx.create_type(in_func.return_type);
 		if (in_func.body)
 			func.body = wrap(convert_stmt(*in_func.body));
@@ -303,7 +305,12 @@ struct convert_to_middle_visitor {
 		{
 			return convert_expr(expr);
 		};
-		return std::visit(expr_visitor, in_expr);
+		auto expr = std::visit(expr_visitor, in_expr);
+		// These two set the location on their own
+		if (!get_if<ast::binary_expression>(&in_expr) &&
+		    !get_if<ast::paren_expression>(&in_expr))
+			expr.loc = in_expr.loc;
+		return expr;
 	}
 
 	auto convert_expr(const ast::cast_expression& in_expr) -> middle::cast_expression
@@ -375,11 +382,18 @@ struct convert_to_middle_visitor {
 	}
 
 
-	auto convert_chain_expr(const ast::binary_expression& in_expr) -> middle::binary_expression
+	static auto make_binary_expr(location loc, middle::binary_expression in_expr) -> middle::expression
+	{
+		middle::expression expr = std::move(in_expr);
+		expr.loc = loc;
+		return expr;
+	}
+
+	auto convert_chain_expr(const ast::binary_expression& in_expr) -> middle::expression
 	{
 		auto stack = make_stack(in_expr);
 
-		middle::binary_expression expr;
+		std::optional<middle::expression> expr;
 
 		value_ptr<middle::expression> lhs;
 
@@ -395,39 +409,41 @@ struct convert_to_middle_visitor {
 
 			lhs = clone(current_expr.rhs);
 
-			if (!expr.lhs) {
-				expr = std::move(current_expr);
+			auto current = make_binary_expr(top->op_loc, std::move(current_expr));
+
+			if (!expr) {
+				expr = std::move(current);
 			} else {
-				expr = middle::binary_expression{
+				expr = make_binary_expr(top->op_loc, {
 					.op = ir::binary_operator::logical_and,
-					.lhs = std::move(expr),
-					.rhs = std::move(current_expr),
-				};
+					.lhs = wrap(std::move(*expr)),
+					.rhs = wrap(std::move(current)),
+				});
 			}
 
 		}
 
-		return expr;
+		return std::move(*expr);
 	}
 
-	auto convert_binary_expr(const ast::binary_expression& in_expr) -> middle::binary_expression
+	auto convert_binary_expr(const ast::binary_expression& in_expr) -> middle::expression
 	{
 		auto op = convert_operator(in_expr.op);
 		auto lhs = convert_expr(*in_expr.lhs);
 		auto rhs = convert_expr(*in_expr.rhs);
 		if (auto second_op = break_composite_op(in_expr.op)) {
-			rhs = middle::binary_expression{
+			rhs = make_binary_expr(in_expr.op_loc, {
 				.op = *second_op,
 				.lhs = wrap(lhs),
 				.rhs = wrap(std::move(rhs)),
-			};
+			});
 		}
 
-		return middle::binary_expression{
+		return make_binary_expr(in_expr.op_loc, {
 			.op = op,
 			.lhs = wrap(std::move(lhs)),
 			.rhs = wrap(std::move(rhs)),
-		};
+		});
 	}
 
 	auto convert_expr(const ast::field_expression& in_expr) -> middle::field_expression
@@ -514,10 +530,11 @@ struct convert_to_middle_visitor {
 	auto convert_indexed_literal(const ast::struct_literal& in_init)
 	{
 		middle::numbered_list_literal result;
-		bool is_mixed = false;
+		const ast::struct_literal::field* mixed = nullptr;
 		for (const auto& field : in_init.fields) {
 			if (field.kind != ast::struct_literal::numbered) {
-				is_mixed = true;
+				if (!mixed)
+					mixed = &field;
 				continue;
 			}
 			result.fields.push_back({
@@ -525,41 +542,43 @@ struct convert_to_middle_visitor {
 				.value = wrap(convert_expr(*field.value)),
 			});
 		}
-		if (is_mixed)
-			error(diag, diagnostic_id::mixed_initializer, location());
+		if (mixed)
+			error(diag, diagnostic_id::mixed_initializer, mixed->loc);
 		return result;
 	}
 
 	auto convert_named_literal(const ast::struct_literal& in_init)
 	{
 		middle::struct_literal result;
-		bool is_mixed = false;
+		const ast::struct_literal::field* mixed = nullptr;
 		for (const auto& field : in_init.fields) {
 			if (field.kind != ast::struct_literal::named) {
-				is_mixed = true;
+				if (!mixed)
+					mixed = &field;
 				continue;
 			}
 			result.fields.push_back({
 				.name = std::string(field.name),
 				.value = wrap(convert_expr(*field.value)),
+				.loc = field.loc,
 			});
 		}
-		if (is_mixed)
-			error(diag, diagnostic_id::mixed_initializer, location());
+		if (mixed)
+			error(diag, diagnostic_id::mixed_initializer, mixed->loc);
 		return result;
 	}
 
 	auto convert_array_literal(const ast::struct_literal& in_init)
 	{
 		middle::list_literal result;
-		bool is_mixed = false;
+		const ast::struct_literal::field* mixed = nullptr;
 		for (const auto& field : in_init.fields) {
-			if (field.kind != ast::struct_literal::positional)
-				is_mixed = true;
+			if (field.kind != ast::struct_literal::positional && !mixed)
+				mixed = &field;
 			result.fields.push_back(convert_expr(*field.value));
 		}
-		if (is_mixed)
-			error(diag, diagnostic_id::mixed_initializer, location());
+		if (mixed)
+			error(diag, diagnostic_id::mixed_initializer, mixed->loc);
 		return result;
 	}
 
